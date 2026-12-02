@@ -70,6 +70,45 @@ def run(cmd: list[str], cwd: str | None = None) -> str:
   return subprocess.check_output(cmd, cwd=cwd, stderr=subprocess.STDOUT, encoding='utf8')
 
 
+def run_git_fetch_with_progress(cmd: list[str], cwd: str, params: Params) -> str:
+  """Run git fetch while publishing receiving-object progress for the UI."""
+  proc = subprocess.Popen(cmd + ["--progress"], cwd=cwd, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE)
+  assert proc.stderr is not None
+  output = bytearray()
+  pending = bytearray()
+  speed_units = {"bytes/s": 1, "KiB/s": 1024, "MiB/s": 1024 ** 2, "GiB/s": 1024 ** 3,
+                 "kB/s": 1000, "MB/s": 1000 ** 2, "GB/s": 1000 ** 3}
+
+  def handle_progress(line: bytes) -> None:
+    text = line.decode("utf-8", "replace")
+    progress = re.search(r"Receiving objects:\s*(\d+)%", text)
+    if progress:
+      params.put("UpdaterDownloadProgress", int(progress.group(1)), block=False)
+    speed = re.search(r"([\d.]+)\s*(bytes/s|KiB/s|MiB/s|GiB/s|kB/s|MB/s|GB/s)", text)
+    if speed:
+      speed_bytes = float(speed.group(1)) * speed_units[speed.group(2)]
+      params.put("UpdaterDownloadSpeed", speed_bytes, block=False)
+
+  while chunk := proc.stderr.read1(4096):
+    output.extend(chunk)
+    pending.extend(chunk)
+    while True:
+      delimiter = next((i for i, char in enumerate(pending) if char in (10, 13)), None)
+      if delimiter is None:
+        break
+      handle_progress(bytes(pending[:delimiter]))
+      del pending[:delimiter + 1]
+  if pending:
+    handle_progress(bytes(pending))
+
+  returncode = proc.wait()
+  decoded_output = output.decode("utf-8", "replace")
+  if returncode:
+    raise subprocess.CalledProcessError(returncode, cmd, output=decoded_output)
+  return decoded_output
+
+
 def set_consistent_flag(consistent: bool) -> None:
   os.sync()
   consistent_file = Path(os.path.join(FINALIZED, ".overlay_consistent"))
@@ -357,6 +396,8 @@ class Updater:
     cloudlog.info("attempting git fetch inside staging overlay")
 
     self.params.put("UpdaterState", "downloading...", block=True)
+    self.params.put("UpdaterDownloadProgress", -1, block=True)
+    self.params.put("UpdaterDownloadSpeed", 0.0, block=True)
 
     # TODO: cleanly interrupt this and invalidate old update
     set_consistent_flag(False)
@@ -367,7 +408,7 @@ class Updater:
     run(["git", "config", "--replace-all", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], OVERLAY_MERGED)
 
     branch = self.target_branch
-    git_fetch_output = run(["git", "fetch", "origin", branch], OVERLAY_MERGED)
+    git_fetch_output = run_git_fetch_with_progress(["git", "fetch", "origin", branch], OVERLAY_MERGED, self.params)
     cloudlog.info("git fetch success: %s", git_fetch_output)
 
     cloudlog.info("git reset in progress")

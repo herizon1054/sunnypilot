@@ -112,6 +112,19 @@ class SoftwareLayout(Widget):
       self._download_btn.action_item.set_enabled(False)
       # Use the mapping, with a fallback to the original state string
       display_text = STATE_TO_DISPLAY_TEXT.get(updater_state, updater_state)
+      if updater_state == "downloading...":
+        progress = ui_state.params.get("UpdaterDownloadProgress")
+        speed = float(ui_state.params.get("UpdaterDownloadSpeed") or 0)
+        details = []
+        if speed > 0:
+          if speed >= 1024 ** 2:
+            details.append(f"{speed / 1024 ** 2:.1f} MB/s")
+          else:
+            details.append(f"{speed / 1024:.0f} KB/s")
+        if progress is not None and 0 <= int(progress) <= 100:
+          details.append(f"{int(progress)}%")
+        if details:
+          display_text += " " + " ".join(details)
       self._download_btn.action_item.set_value(display_text)
     else:
       if failed_count > 0:
