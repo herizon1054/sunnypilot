@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-import pyray as rl
+import raylib_nb as rl
 import pytest
 
 import openpilot.cereal.messaging as messaging
