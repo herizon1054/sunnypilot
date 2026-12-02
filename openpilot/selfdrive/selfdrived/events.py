@@ -506,8 +506,8 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.startupCruiseCanceled: {
     ET.PERMANENT: Alert(
-      "Cruise Canceled",
-      "Cruise was on at startup",
+      "巡航未启动",
+      "等模型路径出现后重新开启巡航",
       AlertStatus.normal, AlertSize.mid,
       Priority.MID, VisualAlert.none, AudibleAlert.disengage, 3.),
   },
