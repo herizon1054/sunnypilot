@@ -1859,6 +1859,88 @@
           ]
         },
         {
+          "id": "jetlink",
+          "title": "Jetlink",
+          "description": "Run openpilot's large driving models on a device connected to the comma (a Jetson, a PC or Mac, or a phone running the Jetlink app). The link is read when a drive starts, so change it parked.",
+          "items": [
+            {
+              "key": "JetlinkLink",
+              "widget": "multiple_button",
+              "title": "Jetlink",
+              "description": "USB is a Jetson, Linux PC, Mac or Android phone on the comma's USB-C port; iOS is an iPhone or iPad on the cable. Both take the USB-C port and turn off ADB, so the comma must be powered from its own power port (car harness), never from the USB-C port. Wi-Fi is for developers only.",
+              "details": "Over Wi-Fi modeld dials the address set on the device (Developer > Jetlink Wi-Fi Address, default 172.20.10.1:5599,\nan iPhone's Personal Hotspot). Wi-Fi does not meet the 50 ms frame budget: expect hand-backs to the small model.\nIf the link drops or lags while engaged, the small model drives on.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "USB"
+                },
+                {
+                  "value": 2,
+                  "label": "iOS"
+                },
+                {
+                  "value": 3,
+                  "label": "Wi-Fi",
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "JetlinkWifiDev",
+                      "equals": true
+                    }
+                  ]
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                }
+              ]
+            },
+            {
+              "key": "JetlinkChargePhone",
+              "widget": "toggle",
+              "title": "Charge iPhone",
+              "description": "Ask an iPhone or iPad on the cable to charge from the comma (iOS mode).",
+              "enablement": [
+                {
+                  "type": "param_compare",
+                  "key": "JetlinkLink",
+                  "op": ">=",
+                  "value": 2
+                },
+                {
+                  "type": "param_compare",
+                  "key": "JetlinkLink",
+                  "op": "<=",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "key": "JetlinkWifiDev",
+              "widget": "toggle",
+              "title": "Jetlink Wi-Fi (Developer)",
+              "description": "Offer Wi-Fi as a Jetlink mode. For testing only; turning it off while Wi-Fi is selected turns the link off on the device.",
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                }
+              ]
+            },
+            {
+              "key": "JetlinkWifiHost",
+              "widget": "info",
+              "blocked": true,
+              "title": "Jetlink Wi-Fi Address",
+              "description": "Where modeld dials in Wi-Fi mode (host:port). Set on the device in Developer > Jetlink Wi-Fi Address."
+            }
+          ]
+        },
+        {
           "id": "test_maneuvers",
           "title": "Test Maneuvers",
           "description": "DANGER: enabling these maneuvers replaces normal driving behavior with deterministic test sequences. Each toggle requires explicit confirmation per write. Use only in a closed environment.",

@@ -9,6 +9,7 @@ import numpy as np
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 
 MAX_CAMERA_OFFSET = 0.35  # m, the settings' range
+CAMERA_OFFSET_SNAP = 1e-3  # m
 
 
 class CameraOffsetHelper:
@@ -45,6 +46,10 @@ class CameraOffsetHelper:
 
   def update(self, model_transform_main, model_transform_extra, sm, main_wide_camera):
     self.actual_camera_offset = (0.9 * self.actual_camera_offset) + (0.1 * self.camera_offset)
+    # snap once close, so the transforms stop changing every calibration message:
+    # Jetlink's early warp only reuses a frame warped under the same transform
+    if abs(self.actual_camera_offset - self.camera_offset) < CAMERA_OFFSET_SNAP:
+      self.actual_camera_offset = self.camera_offset
     dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
     height = sm["extrinsicsCalibration"].height[0] if sm['extrinsicsCalibration'].height else 1.22
     rpy_calib = sm['extrinsicsCalibration'].rpyCalib

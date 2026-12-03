@@ -30,11 +30,14 @@ from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version, training_version, get_build_metadata, terms_version_sp
+from openpilot import jetlink_adapter
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
 NetworkStrength = log.DeviceState.NetworkStrength
 TEMP_TAU = 5.   # 5s time constant
+# Jetlink's SHUTDOWN_TIMEOUT (25 s) plus 5 s, written out so it holds without Jetlink
+JETLINK_SHUTDOWN_CAP_S = 30.
 DISCONNECT_TIMEOUT = 5.  # wait 5 seconds before going offroad after disconnect so you get an alert
 PANDA_STATES_TIMEOUT = round(1000 / SERVICE_LIST['pandaStates'].frequency * 1.5)  # 1.5x the expected pandaState frequency
 ONROAD_CYCLE_TIME = 1  # seconds to wait offroad after requesting an onroad cycle
@@ -254,6 +257,8 @@ def hardware_thread(end_event, hw_queue) -> None:
   branch = get_short_branch()
 
   build_metadata = get_build_metadata()
+  HOOKS = jetlink_adapter.hooks()
+  shutdown_since: float | None = None
   is_unsupported_combo = False
   startup_conditions["not_tici"] = not is_unsupported_combo
   onroad_conditions["not_tici"] = not is_unsupported_combo
@@ -372,6 +377,16 @@ def hardware_thread(end_event, hw_queue) -> None:
     startup_conditions["device_temp_engageable"] = thermal_status < ThermalStatus.overheated
 
     startup_conditions["not_flashing_chestnut"] = not chestnut.flashing
+    # Jetlink: no drive start while a power-off waits on the Jetson
+    startup_conditions["not_powering_off"] = shutdown_since is None
+
+    # Jetlink: why the link the user turned on cannot run; None with it off
+    jetlink_reason = HOOKS.reason()
+    set_offroad_alert_if_changed("Offroad_JetlinkUnavailable", jetlink_reason is not None, extra_text=jetlink_reason)
+    # a link that holds the USB-C port (USB / iOS) needs ADB's gadget off, wherever the setting came from (UI or sunnylink)
+    if jetlink_adapter.link_holds_port() and params.get_bool("AdbEnabled"):
+      cloudlog.warning("jetlink holds the USB port, turning ADB off")
+      params.put_bool("AdbEnabled", False, block=True)
 
     # user-forced status
     offroad_mode = params.get_bool("OffroadMode")
@@ -447,8 +462,13 @@ def hardware_thread(end_event, hw_queue) -> None:
     statlog.sample("som_power_draw", som_power_draw)
     msg.deviceState.somPowerDrawW = som_power_draw
 
-    # Check if we need to shut down
-    if power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
+    # Check if we need to shut down. An always-on Jetson powers off with the comma: Jetlink asks it
+    # on DoShutdown only (never on a reboot), and the cap is our own guarantee on top
+    should_shutdown = power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen)
+    if should_shutdown and shutdown_since is None:
+      shutdown_since = time.monotonic()
+    capped = shutdown_since is not None and time.monotonic() - shutdown_since > JETLINK_SHUTDOWN_CAP_S
+    if HOOKS.shutdown_step(should_shutdown, f"offroad since {off_ts}") or capped:
       cloudlog.warning(f"shutting device down, offroad since {off_ts}")
       params.put_bool("DoShutdown", True, block=True)
 
