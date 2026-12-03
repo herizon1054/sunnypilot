@@ -330,7 +330,7 @@ class DeviceSP:
   @staticmethod
   def set_min_onroad_brightness(_ui_state, min_brightness: float) -> float:
     if _ui_state.onroad_brightness == OnroadBrightness.AUTO_DARK:
-      min_brightness = 0
+      min_brightness = 5
 
     return min_brightness
 

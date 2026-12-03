@@ -70,6 +70,6 @@ class TestOnroadBrightness(OpenpilotTestCase):
     )
     assert brightness == expected
 
-  def test_auto_dark_sensor_range_starts_at_zero(self):
-    assert DeviceSP.set_min_onroad_brightness(state(OnroadBrightness.AUTO_DARK), MICI_FLOOR) == 0
+  def test_auto_dark_sensor_range_starts_at_five(self):
+    assert DeviceSP.set_min_onroad_brightness(state(OnroadBrightness.AUTO_DARK), MICI_FLOOR) == 5
     assert AUTO_DARK_MAX_BRIGHTNESS == 30
