@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 import subprocess
 import time
-from opendbc.car.structs import car
+from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper
 import threading
 
-AudibleAlert = car.CarControl.HUDControl.AudibleAlert
+AudibleAlert = log.SelfdriveState.AudibleAlert
 
 class Beepd:
   def __init__(self):
@@ -76,8 +76,8 @@ class Beepd:
         #self.dispatch_beep(self.engage)
       #elif new_alert == AudibleAlert.disengage:
         #self.dispatch_beep(self.disengage)
-      if new_alert in [AudibleAlert.warningSoft, AudibleAlert.warningImmediate]:
-        self.dispatch_beep(self.warning)
+      if new_alert in [AudibleAlert.warningSoft, AudibleAlert.warningImmediateSystem, AudibleAlert.warningImmediateUser]:
+        self.dispatch_beep(self.disengage)
       elif new_alert == AudibleAlert.promptRepeat:
         # 如果在抑制期内则忽略后续的 promptRepeat
         if now >= getattr(self, 'prompt_suppress_until', 0):
