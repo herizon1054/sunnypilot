@@ -1,0 +1,61 @@
+name: Flatten submodules
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: "要攤平的分支"
+        required: true
+        default: "sp261201"
+      target_branch:
+        description: "輸出分支（留空 = 來源分支-flat）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  flatten:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout（含所有子模組）
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_branch }}
+          submodules: recursive
+          fetch-depth: 0
+          lfs: true
+
+      - name: 子模組轉實體資料夾
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # 頂層子模組路徑
+          paths=$(git config -f .gitmodules --get-regexp '\.path$' | awk '{print $2}')
+          echo "子模組：$paths"
+
+          # 刪掉子模組（含巢狀）裡的 .git，深度 >= 2 不會動到主 repo 的 .git
+          find . -mindepth 2 -name .git -exec rm -rf {} +
+
+          # 移除 gitlink，再當一般檔案加入
+          for p in $paths; do git rm --cached -q "$p"; done
+          git rm -q .gitmodules
+          find . -mindepth 2 -name .gitmodules -delete
+          git add -A
+
+          # 檢查：不能再有任何 gitlink（mode 160000）
+          if git ls-files -s | grep -q '^160000'; then
+            echo "仍有子模組殘留"; git ls-files -s | grep '^160000'; exit 1
+          fi
+
+          git commit -q -m "Flatten submodules into regular directories (from ${{ inputs.source_branch }})"
+
+      - name: 推送
+        run: |
+          target="${{ inputs.target_branch }}"
+          [ -z "$target" ] && target="${{ inputs.source_branch }}-flat"
+          git push --force origin HEAD:"refs/heads/$target"
+          echo "已推送到 $target"
