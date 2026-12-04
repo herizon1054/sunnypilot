@@ -16,6 +16,10 @@
     "text": "更新失败。请确认软件安装正确；若反复出现，请卸载重装，或前往 flash.comma.ai 重新刷写设备。",
     "severity": 1
   },
+  "Offroad_JetlinkUnavailable": {
+    "text": "Jetlink 不可用：%1",
+    "severity": 0
+  },
   "Offroad_ChestnutBranch": {
     "text": "检测到 Chestnut！请在 设置-模型 页下载大模型后使用。",
     "severity": -1

@@ -119,8 +119,8 @@ def font_fallback(font: rl.Font, text: str | None = None) -> rl.Font:
 
 
 def get_font_scale() -> float:
-  """Return the global font scale, with a small adjustment for simplified Chinese."""
-  language_scale = SIMPLIFIED_CHINESE_FONT_SCALE if multilang.language == "zh-CHS" else 1.0
+  """Return the global font scale, with a small adjustment for Chinese (simplified and traditional)."""
+  language_scale = SIMPLIFIED_CHINESE_FONT_SCALE if multilang.language in ("zh-CHS", "zh-CHT") else 1.0
   return FONT_SCALE * language_scale
 
 

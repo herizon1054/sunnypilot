@@ -98,6 +98,10 @@ class SidebarSP:
       opacity = 0.35 + 0.65 * (0.5 - 0.5 * math.cos(rl.get_time() * 6.0))
     elif state in (ChestnutState.UNCOMPILED, ChestnutState.FAILED):
       icon, opacity = self._chestnut_orange_img, 1.0
+    elif state == ChestnutState.WAITING:
+      # Jetlink: the big model is ready and waits for a re-engage, a slow green pulse
+      icon = self._chestnut_green_img
+      opacity = 0.55 + 0.45 * (0.5 - 0.5 * math.cos(rl.get_time() * 2.0))
     else:
       icon, opacity = self._chestnut_green_img, 1.0
 

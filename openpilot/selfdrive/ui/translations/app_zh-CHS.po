@@ -2984,3 +2984,79 @@ msgid ""
 msgstr ""
 "sunnypilot不会接管油门和刹车的控制权。 "
 "系统将使用丰田原厂的纵向控制功能。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "driving"
+msgstr "驾驶中"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "waiting to switch"
+msgstr "等待切换"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "reconnecting"
+msgstr "重新连接中"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "preparing"
+msgstr "准备中"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "connecting"
+msgstr "连接中"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Run big models over a connected device running Jetlink. Turns off ADB."
+msgstr "通过 Jetlink 在已连接设备上运行大模型。请将 ADB 功能关闭。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "With USB or iOS, power the comma from its own power port (car harness), never from the USB-C port. Wi-Fi is for developers: turn it on in the Developer panel."
+msgstr "使用 USB 或 iOS 时，comma 必须由自身电源口（车辆线束）供电，切勿仅靠 USB-C 口。Wi-Fi 仅供开发者使用，请在“开发者”页面开启。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Jetlink Status"
+msgstr "Jetlink 状态"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Charge iPhone"
+msgstr "为 iPhone 充电"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Ask an iPhone or iPad on the cable to charge from the comma."
+msgstr "让数据线上的 iPhone 或 iPad 由 comma 充电。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Jetlink takes the comma's USB-C port and turns off ADB. Power the comma from its own power port (car harness), never from the USB-C port. Continue?"
+msgstr "Jetlink 会占用 comma 的 USB-C 口并关闭 ADB。comma 必须由自身电源口（车辆线束）供电，切勿仅靠 USB-C 口。是否继续？"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "A chestnut is fitted: it runs the big model itself and Jetlink stays off."
+msgstr "已安装 chestnut：由其自行运行大模型，Jetlink 保持关闭。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Wi-Fi address:"
+msgstr "Wi-Fi 地址："
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "{} is ready. Disengage fully, then re-engage to switch."
+msgstr "{} 已就绪。请关闭辅助驾驶，然后重新开启以切换。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Jetlink Wi-Fi (Developer)"
+msgstr "Jetlink Wi-Fi（开发者）"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Offer Wi-Fi in Models > Jetlink: modeld dials the address below over the network instead of using the USB-C port, and ADB stays on. For testing only: Wi-Fi does not meet the 50 ms frame budget, so expect hand-backs to the small model."
+msgstr "在“模型 > Jetlink”提供 Wi-Fi 选项：modeld 通过网络连接下方地址，而不使用 USB-C 口，ADB 保持开启。仅供测试：Wi-Fi 达不到每帧 50 ms 的预算，大模型可能频繁交回小模型。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Jetlink Wi-Fi Address"
+msgstr "Jetlink Wi-Fi 地址"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Where modeld dials in Wi-Fi mode, as host or host:port (port 5599 if left out). An iPhone's Personal Hotspot is 172.20.10.1. Applies from the next drive."
+msgstr "Wi-Fi 模式下 modeld 连接的地址，格式为 host 或 host:port（未填端口则为 5599）。iPhone 个人热点为 172.20.10.1。下次行驶起生效。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
+msgid "Not a valid address. Use host or host:port, e.g. 172.20.10.1:5599"
+msgstr "地址格式不正确。请使用 host 或 host:port，例如 172.20.10.1:5599"

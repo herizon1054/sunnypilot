@@ -47,7 +47,10 @@ def default_model_name(source: str) -> str:
 
 
 def big_model_state() -> str | None:
-  """'failed' | 'loading' | None, from the same state the icons render."""
+  """'failed' | 'loading' | None, from the same state the icons render.
+  None while the icons show Jetlink's link: that big model is not the chestnut slot's."""
+  if ui_state.jetlink_shown:
+    return None
   return {ChestnutState.UNCOMPILED: 'failed',
           ChestnutState.FAILED: 'failed',
           ChestnutState.LOADING: 'loading'}.get(ui_state.chestnut_state)

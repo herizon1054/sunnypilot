@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
+from openpilot.system.ui.lib.zh_convert import zh_display
 from openpilot.system.ui.lib.application import gui_app, FontWeight, get_font_scale
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.scroll_panel import GuiScrollPanel
@@ -218,7 +219,7 @@ class OffroadAlert(AbstractAlert):
       alert_json = self.params.get(alert_data.key)
 
       if alert_json:
-        text = alert_json.get("text", "").replace("%1", alert_json.get("extra", ""))
+        text = zh_display(alert_json.get("text", "").replace("%1", alert_json.get("extra", "")))
 
       alert_data.text = text
       alert_data.visible = bool(text)

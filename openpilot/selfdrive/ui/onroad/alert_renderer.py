@@ -5,6 +5,7 @@ from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import COMMA_HARDWARE
+from openpilot.system.ui.lib.zh_convert import zh_display
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -102,7 +103,8 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
     return None
 
   # Return current alert
-  return Alert(text1=ss.alertText1, text2=ss.alertText2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
+  # the fork's alert texts are written in simplified Chinese: shown in traditional with the UI in zh-CHT
+  return Alert(text1=zh_display(ss.alertText1), text2=zh_display(ss.alertText2), size=ss.alertSize.raw, status=ss.alertStatus.raw,
                visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 

@@ -20,15 +20,41 @@ from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.confirm_dialog import alert_dialog, ConfirmDialog
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets.toggle import ON_COLOR
+from openpilot.system.ui.widgets.list_view import TextAction
+from openpilot import jetlink_adapter
 
 from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.sunnypilot.lib.utils import NoElideButtonAction, ScrollingButtonAction
-from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp, option_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp, option_item_sp, multiple_button_item_sp
 from openpilot.system.ui.sunnypilot.widgets.download_status import download_status_item
 from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeOptionDialog, TreeNode, TreeFolder
 
 if gui_app.sunnypilot_ui():
   from openpilot.system.ui.sunnypilot.widgets.list_view import button_item_sp as button_item
+
+
+# Jetlink: JetlinkLink 0 off, 1 USB (Jetson / PC / Mac / Android), 2 iOS (iPhone / iPad cable), 3 Wi-Fi (developer)
+JETLINK_BUTTONS = [lambda: tr("Off"), lambda: "USB", lambda: "iOS", lambda: "Wi-Fi"]
+JETLINK_PHASE_COLORS = {
+  'unavailable': rl.RED, 'failed': rl.RED,
+  'active': ON_COLOR, 'prepared': ON_COLOR,
+  'waiting': rl.GOLD, 'reconnecting': rl.GOLD, 'preparing': rl.GOLD, 'connecting': rl.GOLD,
+  'off': rl.GRAY,
+}
+
+
+def jetlink_phase_text(phase: str) -> str:
+  return {
+    'unavailable': tr("unavailable"),
+    'off': tr("Off"),
+    'active': tr("driving"),
+    'waiting': tr("waiting to switch"),
+    'reconnecting': tr("reconnecting"),
+    'failed': tr("failed"),
+    'preparing': tr("preparing"),
+    'connecting': tr("connecting"),
+    'prepared': tr("ready"),
+  }.get(phase, phase)
 
 
 class ModelsLayout(Widget):
@@ -66,6 +92,25 @@ class ModelsLayout(Widget):
       action_item=ScrollingButtonAction(tr("SELECT")),
       callback=lambda: self._open_source_dialog("chestnut")
     )
+
+    # -- Jetlink ----------------------------------------------------------------------------------
+    self.jetlink_mode_item = multiple_button_item_sp(
+      title=lambda: tr("Jetlink"),
+      description=lambda: tr("Run big models over a connected device running Jetlink. Turns off ADB.") + "<br>" +
+                          tr("With USB or iOS, power the comma from its own power port (car harness), never from the USB-C port. " +
+                             "Wi-Fi is for developers: turn it on in the Developer panel."),
+      buttons=JETLINK_BUTTONS,
+      selected_index=jetlink_adapter.link_mode(),
+      button_width=230,
+      callback=self._on_jetlink_mode,
+      inline=False,
+    )
+    self.jetlink_status_action = TextAction("", color=rl.GRAY)
+    self.jetlink_status_item = ListItemSP(title=tr("Jetlink Status"), action_item=self.jetlink_status_action)
+    self.jetlink_charge_item = toggle_item_sp(tr("Charge iPhone"),
+                                              tr("Ask an iPhone or iPad on the cable to charge from the comma."),
+                                              param="JetlinkChargePhone")
+    self._jetlink_note = None
 
     self.download_item = download_status_item(lambda: tr("Download") if self._downloading else tr("Model Status"))
 
@@ -111,7 +156,9 @@ class ModelsLayout(Widget):
                                         1, None, True, "", style.BUTTON_ACTION_WIDTH, None, True,
                                         lambda v: f"{v / 100:.2f} m")
 
-    self.items = [self.small_model_item, self.big_model_item, self.cancel_download_item, self.download_item, self.refresh_item, self.clear_cache_item,
+    self.items = [self.small_model_item, self.big_model_item,
+                  self.jetlink_mode_item, self.jetlink_status_item, self.jetlink_charge_item,
+                  self.cancel_download_item, self.download_item, self.refresh_item, self.clear_cache_item,
                   self.blendful_toggle, self.lane_turn_desire_toggle, self.lane_turn_value_control, self.lagd_toggle, self.delay_control,
                   self.camera_offset]
 
@@ -322,6 +369,106 @@ class ModelsLayout(Widget):
     bundle = get_selected_bundle(ui_state.params, source)
     return bundle.ref if bundle else "Default"
 
+  # -- Jetlink -------------------------------------------------------------------------------------
+
+  def _on_jetlink_mode(self, index: int):
+    current = jetlink_adapter.link_mode()
+    action = self.jetlink_mode_item.action_item
+    if index == current:
+      return
+    if index == jetlink_adapter.WIFI_MODE and not ui_state.params.get_bool("JetlinkWifiDev"):
+      action.set_selected_button(current)
+      return
+
+    def apply():
+      if index in jetlink_adapter.PORT_MODES:
+        # the link takes the USB-C port: ADB's gadget has to go
+        ui_state.params.put_bool("AdbEnabled", False, block=True)
+      ui_state.params.put("JetlinkLink", index, block=True)
+      ui_state.jetlink_link_mode = index
+      action.set_selected_button(index)
+
+    if index in jetlink_adapter.PORT_MODES and current not in jetlink_adapter.PORT_MODES:
+      def _callback(response):
+        if response == DialogResult.CONFIRM:
+          apply()
+        else:
+          action.set_selected_button(current)
+      gui_app.push_widget(ConfirmDialog(
+        tr("Jetlink takes the comma's USB-C port and turns off ADB. Power the comma from its own power port (car harness), " +
+           "never from the USB-C port. Continue?"), tr("Enable"), callback=_callback))
+      return
+    apply()
+
+  def _jetlink_note_text(self, status, mode: int) -> str:
+    lines = []
+    if ui_state.chestnut_present or ui_state.sm["deviceState"].chestnutPresent:
+      return tr("A chestnut is fitted: it runs the big model itself and Jetlink stays off.")
+    if mode == jetlink_adapter.WIFI_MODE:
+      host, port = jetlink_adapter.wifi_dial()
+      lines.append(tr("Wi-Fi address:") + f" {host}:{port}")
+    if status is None:
+      return "<br>".join(lines)
+    if status.reason:
+      lines.append(f"<b>{status.reason}</b>")
+    if status.present:
+      lines.append(f"{tr('Jetlink connected:')} {status.transport}")
+    elif mode in jetlink_adapter.PORT_MODES:
+      port = status.port_state
+      if port == 'empty':
+        lines.append(tr("Nothing on the USB port.") + f" ({tr('check cable or app')})")
+      elif port == 'device':
+        lines.append(tr("A device is on the USB port.") + f" ({tr('check cable or app')})")
+    progress = status.progress or {}
+    msg = progress.get('msg')
+    drops = int(progress.get('drops') or 0)
+    if msg:
+      # the link dropped often enough in this drive to blame the cable
+      lines.append(tr("{}, {} ({} drops)").format(msg, tr("check cable"), drops) if drops >= 2 else msg)
+    if status.enabled and status.reason is None:
+      name = status.active_model or status.model or status.default_model or tr("The big model")
+      phase = status.phase
+      if phase == 'waiting':
+        lines.append(tr("{} is ready. Disengage fully, then re-engage to switch.").format(name))
+      elif phase == 'active':
+        lines.append(tr("{} will drive.").format(name))
+      elif status.standin and status.model:
+        lines.append(tr("{} drives until {} is ready.").format(status.standin, status.model))
+      elif status.runnable:
+        lines.append(tr("{} will drive.").format(name))
+      else:
+        lines.append(tr("{} will drive when Jetlink is ready.").format(name))
+    return "<br>".join(lines)
+
+  def _update_jetlink(self, offroad: bool):
+    mode = ui_state.jetlink_link_mode
+    status = ui_state.jetlink_status
+    wifi_dev = ui_state.params.get_bool("JetlinkWifiDev")
+
+    action = self.jetlink_mode_item.action_item
+    action.set_selected_button(mode)
+    enabled_buttons = {0, 1, 2} | ({jetlink_adapter.WIFI_MODE} if wifi_dev or mode == jetlink_adapter.WIFI_MODE else set())
+    action.set_enabled_buttons(enabled_buttons)
+    # the setting is read when modeld starts: change it parked
+    action.set_enabled(offroad)
+
+    shown = mode != 0 or (status is not None and status.shown)
+    self.jetlink_status_item.set_visible(shown)
+    self.jetlink_charge_item.set_visible(mode == 2)
+    self.jetlink_charge_item.action_item.set_state(ui_state.params.get_bool("JetlinkChargePhone"))
+
+    if status is None:
+      phase = 'unavailable' if mode != 0 else 'off'
+    else:
+      phase = status.phase
+    self.jetlink_status_action.set_text(jetlink_phase_text(phase))
+    self.jetlink_status_action.color = JETLINK_PHASE_COLORS.get(phase, rl.GRAY)
+
+    note = self._jetlink_note_text(status, mode) if shown else ""
+    if note != self._jetlink_note:
+      self._jetlink_note = note
+      self._set_item_note(self.jetlink_status_item, note)
+
   def _update_state(self):
     advanced_controls: bool = ui_state.params.get_bool("ShowAdvancedControls")
     turn_desire: bool = ui_state.params.get_bool("LaneTurnDesire")
@@ -369,6 +516,7 @@ class ModelsLayout(Widget):
       self._set_item_note(self.download_item, note)
 
     offroad = ui_state.is_offroad()
+    self._update_jetlink(offroad)
     self.small_model_item.action_item.set_enabled(offroad)
     self.big_model_item.action_item.set_enabled(offroad)
     self.small_model_item.set_description("" if offroad else tr("Only available when vehicle is off, or always offroad mode is on"))
@@ -386,3 +534,4 @@ class ModelsLayout(Widget):
   def show_event(self):
     self._scroller.show_event()
     self._last_note = None  # re-expand the failover note every time the page opens
+    self._jetlink_note = None

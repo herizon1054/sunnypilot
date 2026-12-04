@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import raylib_nb as rl
 from dataclasses import dataclass
 
+from openpilot.system.ui.lib.zh_convert import zh_display
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -29,6 +30,13 @@ class UiElement:
   unit_width: float = 0.0
   total_width: float = 0.0
   value_parts: list[tuple[str, rl.Color]] | None = None
+
+  def __post_init__(self):
+    # labels and states are written in simplified Chinese: shown in traditional with the UI in zh-CHT
+    self.value = zh_display(self.value)
+    self.label = zh_display(self.label)
+    if self.value_parts is not None:
+      self.value_parts = [(zh_display(text), color) for text, color in self.value_parts]
 
   def measure(self, font, font_size: int):
     self.label_text = f"{self.label} " if self.label else ""
@@ -359,9 +367,14 @@ class EgpuElement:
       "loading": ("加载中", rl.Color(255, 188, 0, 200)),
       "active": ("运行", rl.Color(0, 255, 0, 200)),
       "failed": ("异常", rl.RED),
+      "waiting": ("待切换", rl.Color(255, 188, 0, 200)),
     }
     source = "qcom" if state == "disconnected" else "chestnut"
     model_name = self._model_name(source)
+    jetlink = ui_state.jetlink_status if ui_state.jetlink_shown and state != "disconnected" else None
+    if jetlink is not None:
+      # Jetlink: the big model runs on the linked device, named by Jetlink (the pick, or the stand-in while it builds)
+      model_name = "Jetlink " + (jetlink.active_model or jetlink.model or jetlink.default_model or "")
     name_color = rl.Color(0, 255, 0, 200) if state == "disconnected" else status_labels.get(state, ("未知", rl.WHITE))[1]
     personality_enumerants = log.LongitudinalPersonality.schema.enumerants
     personality = personality_enumerants.get(ui_state.personality, ui_state.personality)
@@ -377,7 +390,9 @@ class EgpuElement:
       if state in ("uncompiled", "failed"):
         value_parts.extend([(" | ", rl.WHITE), (self._model_name("qcom"), rl.Color(0, 255, 0, 200))])
     # Read GPU metrics from modeld directly; chestnutState is additionally gated by USB status.
-    if state == "active":
+    if state == "active" and jetlink is not None:
+      value_parts.extend([(" | ", rl.WHITE), (jetlink.transport, rl.Color(0, 255, 0, 200))])
+    elif state == "active":
       if sm.alive["chestnutGpuState"] and sm.valid["chestnutGpuState"]:
         telemetry = sm["chestnutGpuState"]
         value_parts.extend([

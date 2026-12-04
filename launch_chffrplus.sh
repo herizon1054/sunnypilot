@@ -76,6 +76,14 @@ function launch {
   ln -sfn rednose_repo/rednose rednose
   ln -sfn teleoprtc_repo/teleoprtc teleoprtc
   ln -sfn tinygrad_repo/tinygrad tinygrad
+  ln -sfn jetlink_repo/jetlink jetlink
+
+  # Jetlink: cut the comma's draw from the USB-C port while the link is on, so it never
+  # runs off the host's port from boot. With the link on, power the comma from its own
+  # power port (car harness / comma four power port), never the USB-C port.
+  if [ -f /AGNOS ] && [ -f jetlink/comma/jetlink-root.sh ]; then
+    sudo -n bash jetlink/comma/jetlink-root.sh boot /data/params/d/JetlinkLink &
+  fi
 
   # hardware specific init
   if [ -f /AGNOS ]; then

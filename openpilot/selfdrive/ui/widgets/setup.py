@@ -2,6 +2,7 @@ import raylib_nb as rl
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight, get_font_scale
 from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.zh_convert import zh_display
 from openpilot.system.ui.lib.wrap_text import wrap_text
 from openpilot.system.ui.widgets import Widget, DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import alert_dialog, ConfirmDialog
@@ -14,7 +15,7 @@ class SetupWidget(Widget):
     super().__init__()
     self._open_settings_callback = None
     self._always_offroad_btn = Button("", self._handle_always_offroad, button_style=ButtonStyle.DANGER, border_radius=40)
-    self._always_offroad_prompt_label = Label("点击进入", font_size=60, font_weight=FontWeight.MEDIUM)
+    self._always_offroad_prompt_label = Label(lambda: zh_display("点击进入"), font_size=60, font_weight=FontWeight.MEDIUM)
     self._always_offroad_mode_label = Label("", font_size=75, font_weight=FontWeight.BOLD)
     self._open_settings_btn = Button(lambda: tr("Open"), lambda: self._open_settings_callback() if self._open_settings_callback else None,
                                      button_style=ButtonStyle.PRIMARY)
@@ -38,7 +39,7 @@ class SetupWidget(Widget):
     x = rect.x + 80
     w = rect.width - 160
     always_offroad = ui_state.params.get_bool("OffroadMode")
-    self._always_offroad_mode_label.set_text("行驶模式" if always_offroad else "设置模式")
+    self._always_offroad_mode_label.set_text(zh_display("行驶模式" if always_offroad else "设置模式"))
     self._always_offroad_btn.set_button_style(ButtonStyle.PRIMARY if always_offroad else ButtonStyle.DANGER)
 
     button_rect = rl.Rectangle(x, rect.y + 80, w, max(0, rect.height - 160))

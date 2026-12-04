@@ -259,4 +259,21 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.promptRepeat, 1.),
   },
+
+  # Jetlink：大模型在驾驶中加入，只在没有任何控制时切换
+  EventNameSP.jetlinkOffer: {
+    ET.PERMANENT: Alert(
+      "Jetlink 大模型已就绪",
+      "请完全解除辅助驾驶后再重新启用以切换",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 3.),
+  },
+
+  EventNameSP.jetlinkLinkLost: {
+    ET.PERMANENT: Alert(
+      "Jetlink 连接中断",
+      "已改由小模型继续驾驶",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 5.),
+  },
 }
