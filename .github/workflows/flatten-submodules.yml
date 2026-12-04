@@ -1,14 +1,20 @@
 name: Flatten submodules
 
+# 把子模組攤平成實體資料夾，推到新分支（預設 <來源分支>-flat）。
+# 可選：從另一個 repo（lfs_source）補抓缺少的 Git LFS 物件，並上傳到本 repo 的 LFS。
 on:
   workflow_dispatch:
     inputs:
       source_branch:
         description: "要攤平的分支"
         required: true
-        default: "sp261201"
+        default: "XL-devtest261204-20.6os-tl"
       target_branch:
         description: "輸出分支（留空 = 來源分支-flat）"
+        required: false
+        default: ""
+      lfs_source:
+        description: "LFS 物件來源 repo（owner/repo，例如這個分支原作者的 repo；留空 = 不補 LFS）"
         required: false
         default: ""
 
@@ -19,13 +25,26 @@ jobs:
   flatten:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout（含所有子模組）
+      - name: Checkout（含所有子模組，不抓 LFS）
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_branch }}
           submodules: recursive
           fetch-depth: 0
-          lfs: true
+          lfs: false   # 本 repo 的 LFS 缺物件（404）時，lfs: true 會讓整個 job 失敗
+
+      - name: 補 LFS 物件（有填 lfs_source 才做）
+        if: ${{ inputs.lfs_source != '' }}
+        run: |
+          set -uo pipefail
+          git lfs install --local
+          # 從來源 repo 下載本分支用到的 LFS 物件
+          git -c lfs.url="https://github.com/${{ inputs.lfs_source }}.git/info/lfs" lfs fetch origin HEAD || echo "::warning::來源 repo 也缺部分 LFS 物件"
+          git lfs checkout
+          # 上傳到本 repo 的 LFS（之後 comma 安裝與 checkout 才抓得到）
+          git lfs push --all origin || echo "::warning::LFS 上傳有失敗，請看上方訊息"
+          echo "仍是 pointer（沒有實體內容）的檔案："
+          git lfs ls-files | awk '$2=="-"{print $3}' || true
 
       - name: 子模組轉實體資料夾
         run: |
@@ -33,29 +52,26 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # 頂層子模組路徑
           paths=$(git config -f .gitmodules --get-regexp '\.path$' | awk '{print $2}')
           echo "子模組：$paths"
 
-          # 刪掉子模組（含巢狀）裡的 .git，深度 >= 2 不會動到主 repo 的 .git
+          # 刪除子模組（含巢狀）內的 .git；深度 >= 2 不會動到主 repo 的 .git
           find . -mindepth 2 -name .git -exec rm -rf {} +
 
-          # 移除 gitlink，再當一般檔案加入
           for p in $paths; do git rm --cached -q "$p"; done
           git rm -q .gitmodules
           find . -mindepth 2 -name .gitmodules -delete
-          git add -A
+          # LFS 檔維持 pointer 形式提交（.gitattributes 不變），與來源分支用同一批 LFS 物件
+          GIT_LFS_SKIP_SMUDGE=1 git add -A
 
-          # 檢查：不能再有任何 gitlink（mode 160000）
           if git ls-files -s | grep -q '^160000'; then
             echo "仍有子模組殘留"; git ls-files -s | grep '^160000'; exit 1
           fi
-
           git commit -q -m "Flatten submodules into regular directories (from ${{ inputs.source_branch }})"
 
       - name: 推送
         run: |
           target="${{ inputs.target_branch }}"
           [ -z "$target" ] && target="${{ inputs.source_branch }}-flat"
-          git push --force origin HEAD:"refs/heads/$target"
-          echo "已推送到 $target"
+          git push --no-verify --force origin HEAD:"refs/heads/$target"
+          echo "已推送到 $target"   # --no-verify：略過 LFS pre-push，物件已在上一步上傳或本來就缺
