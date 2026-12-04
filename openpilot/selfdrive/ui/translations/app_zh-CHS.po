@@ -3060,3 +3060,43 @@ msgstr "Wi-Fi 模式下 modeld 连接的地址，格式为 host 或 host:port（
 #: openpilot/selfdrive/ui/sunnypilot/layouts/settings/models.py
 msgid "Not a valid address. Use host or host:port, e.g. 172.20.10.1:5599"
 msgstr "地址格式不正确。请使用 host 或 host:port，例如 172.20.10.1:5599"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/developer.py
+msgid "Enable opview"
+msgstr "启用 opview"
+
+#: openpilot/selfdrive/ui/sunnypilot/mici/layouts/developer.py
+msgid "enable opview"
+msgstr "启用 opview"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/developer.py
+msgid "Streams the road camera and driving data to the opview App (Android) on the same network (e.g. your phone hotspot). Also lets opview read and set the vehicle while offroad."
+msgstr "将道路画面与行车数据串流到同一网络（例如手机热点）上的 opview App（Android）。熄火（offroad）时也可让 opview 读取与设置车型。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "ACC Acceleration Control"
+msgstr "ACC 加速度控制"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Limit how hard sunnypilot accelerates toward the set cruise speed. Eco is gentlest, Sport is quickest. The limit eases off as the car nears the set speed. Following a lead car, stopping and braking are unchanged."
+msgstr "限制 sunnypilot 加速到设定巡航速度时的力道。节能最柔和，运动最快。接近设定速度时限制会逐渐放宽。跟车、停车与刹车不受影响。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Acceleration Personality"
+msgstr "加速风格"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Sport: quickest. Normal: balanced. Eco: gentlest and most economical."
+msgstr "运动：最快。标准：均衡。节能：最柔和、最省油。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Sport"
+msgstr "运动"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Normal"
+msgstr "标准"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Eco"
+msgstr "节能"

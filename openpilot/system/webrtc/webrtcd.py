@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 
+import os
 import socket
 import time
+import ctypes
+import gc
 import argparse
 import asyncio
 import contextlib
+import ipaddress
 import json
 import uuid
 import logging
@@ -21,8 +25,148 @@ from openpilot.system.webrtc.schema import generate_field
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
+from openpilot.cereal.services import SERVICE_LIST
 
 SESSION_TIMEOUT_SECONDS = 300
+
+# --- opview ---
+# opview（Android 手機 App）在區網直接連 webrtcd（:5001），請求格式沿用 dp0111pre 的新版 webrtcd：
+#   {"sdp", "initCamera": "road", "bridge_services_out": [...], "bridge_services_in": []}
+# sunnypilot 的 webrtcd 是 upstream 新版（libdatachannel、只聽 127.0.0.1、要求 cameras + enabled、
+# session 300 秒逾時），以下為了讓 opview 能連上所做的相容處理，全部只作用在 opview session，
+# sunnylink / athena 的 livestream（從 127.0.0.1 來）行為與 upstream 相同。
+# opview 的邏輯（service 別名、精簡欄位、雷達點、eGPU、Auto Hold、專業模式除錯通道、主通道訊息組裝）都在共用模組
+# openpilot/system/opview/（dplcc、dp0111pre、Candy0707 test 用同一份檔案）；這裡只負責 libdatachannel 傳輸、
+# 請求格式轉換與區網存取控制。下面的名稱也從這裡匯出，舊的測試 / 工具照樣可以從 webrtcd 匯入。
+from openpilot.system.opview.common import opview_enabled
+from openpilot.system.opview.stream import (  # noqa: F401
+  OPVIEW_BACKOFF_S, OPVIEW_CAMERAS, OPVIEW_COMPACT_FIELDS, OPVIEW_DEBUG_LABEL, OPVIEW_DROPPED_SERVICES, OPVIEW_LEAD_FIELDS,
+  OPVIEW_MIN_SEND_INTERVAL, OPVIEW_SERVICE_ALIASES, OpviewAutoHoldReader, OpviewDebugLinkLdc, OpviewEgpuReader, OpviewOutgoing,
+  OpviewTracksReader, compact_fields, compact_model_v2, opview_outgoing_names, opview_to_json, resolve_opview_services,
+)
+
+
+class StreamRequestError(Exception):
+  def __init__(self, status: int, error: str, message: str):
+    super().__init__(message)
+    self.status, self.error, self.message = status, error, message
+
+
+def parse_stream_request(raw: Any, remote_is_local: bool = True, allow_driver_camera: bool = True) -> tuple[StreamRequestBody, bool]:
+  """回傳 (body, is_opview)。
+  - upstream 格式（sunnylink / athena：cameras + enabled）原樣交給 StreamRequestBody，行為不變。
+  - opview 格式（initCamera，或明確帶 "client": "opview"）：
+      initCamera → cameras=[initCamera]、enabled 預設 True、忽略不認得的欄位（同 dp0111pre）。
+  - opview 請求帶的 tdx 一律拿掉（opview 已內建 TDX，見 OPVIEW_DROPPED_SERVICES）。
+  - 不認得的 cereal service → 500（與 dp0111pre / stock webrtcd 一致）。
+  - 區網（非 127.0.0.1）來的請求不允許 bridge_services_in：webrtcd 原本只聽 localhost，
+    開放給 opview 後不能讓區網任何人往 comma 發 cereal 訊息（testJoystick、can…）。"""
+  if not isinstance(raw, dict):
+    raise StreamRequestError(400, "invalid_request", "request body must be a JSON object")
+
+  is_opview = raw.get("client") == "opview" or ("initCamera" in raw and "cameras" not in raw)
+  if is_opview:
+    raw = dict(raw)
+    camera = raw.get("initCamera") or "road"
+    if "cameras" not in raw:
+      raw["cameras"] = [camera]
+    raw.setdefault("enabled", True)
+    known = StreamRequestBody.__dataclass_fields__.keys()
+    raw = {k: v for k, v in raw.items() if k in known}
+    if isinstance(raw.get("bridge_services_out"), list):
+      out = [svc for svc in raw["bridge_services_out"] if svc not in OPVIEW_DROPPED_SERVICES]
+      raw["bridge_services_out"] = resolve_opview_services(out)
+
+  try:
+    body = StreamRequestBody(**raw)
+  except TypeError as e:
+    raise StreamRequestError(400, "invalid_request", str(e)) from e
+
+  if is_opview:
+    if len(body.cameras) != 1 or body.cameras[0] not in OPVIEW_CAMERAS:
+      raise StreamRequestError(400, "invalid_camera", f"unsupported camera {body.cameras}")
+    unknown = [s for s in (*body.bridge_services_out, *body.bridge_services_in) if s not in SERVICE_LIST]
+    if unknown:
+      # 500：與 dp0111pre / stock webrtcd（SubMaster KeyError）一致
+      raise StreamRequestError(500, "unknown_service", f"unknown services {unknown}")
+
+  if not allow_driver_camera and "driver" in body.cameras:
+    # 隱私模式：不串流車內鏡頭（opview / sunnylink 皆同）
+    raise StreamRequestError(403, "forbidden", "driver camera is disabled in privacy mode")
+
+  if not remote_is_local and body.bridge_services_in:
+    raise StreamRequestError(403, "forbidden", "bridge_services_in is only allowed from localhost")
+
+  return body, is_opview
+
+
+
+# --- 記憶體（openpilot-test：按巡航 commIssue 調查，mici 空閒記憶體常態約 20 MB） ---
+# webrtcd 有多條執行緒（HTTP、asyncio、libdatachannel），glibc 預設最多開「CPU 核心數 × 8」個 malloc arena，
+# 每個 arena 各自保留釋放後的空間，RSS 只增不減。
+#   1. 啟動時 mallopt(M_ARENA_MAX, 2)：最多 2 個 arena。
+#   2. 連線結束（沒有任何 session）後 gc.collect() + malloc_trim(0)：把 arena 裡空出來的頁還給系統。
+# 與上游不同（刻意）：上游 webrtcd 沒有這兩項。非 glibc（macOS、musl）時兩者都不做事，回傳 False。
+M_ARENA_MAX = -8  # glibc <malloc.h>
+WEBRTCD_MALLOC_ARENAS = 2
+MEMORY_RELEASE_DELAY_S = 1.0  # session 結束後等 libdatachannel / asyncio 收尾再 trim
+
+_libc: ctypes.CDLL | None | bool = None
+
+
+def _glibc() -> ctypes.CDLL | None:
+  global _libc
+  if _libc is None:
+    try:
+      lib = ctypes.CDLL("libc.so.6")
+      lib.mallopt.argtypes = [ctypes.c_int, ctypes.c_int]
+      lib.mallopt.restype = ctypes.c_int
+      lib.malloc_trim.argtypes = [ctypes.c_size_t]
+      lib.malloc_trim.restype = ctypes.c_int
+      _libc = lib
+    except (OSError, AttributeError):
+      _libc = False
+  return _libc or None
+
+
+def limit_malloc_arenas(n: int = WEBRTCD_MALLOC_ARENAS) -> bool:
+  """限制 malloc arena 數量；要在建立其他執行緒之前呼叫。成功回傳 True。"""
+  lib = _glibc()
+  return lib is not None and lib.mallopt(M_ARENA_MAX, n) == 1
+
+
+def _rss_mb() -> float | None:
+  try:
+    with open("/proc/self/statm") as f:
+      return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+  except (OSError, ValueError, IndexError):
+    return None
+
+
+def release_memory() -> tuple[bool, float | None, float | None]:
+  """gc.collect() 後 malloc_trim(0)。回傳 (是否真的還了記憶體, trim 前 RSS MB, trim 後 RSS MB)。"""
+  before = _rss_mb()
+  gc.collect()
+  lib = _glibc()
+  released = bool(lib.malloc_trim(0)) if lib is not None else False
+  return released, before, _rss_mb()
+
+
+def schedule_memory_release(state: "ServerState") -> None:
+  """連線結束後延遲一下再還記憶體；屆時若已有新連線就不做（避免和新 session 搶時間）。"""
+  def release():
+    if state.streams:
+      return
+    t0 = time.monotonic()
+    released, before, after = release_memory()
+    logging.getLogger("webrtcd").info(
+      "session ended: malloc_trim released=%s, RSS %s -> %s MB (%.0f ms)", released,
+      f"{before:.0f}" if before is not None else "?", f"{after:.0f}" if after is not None else "?",
+      (time.monotonic() - t0) * 1000)
+
+  asyncio.get_running_loop().call_later(MEMORY_RELEASE_DELAY_S, release)
+
+
 
 
 # ice candidate parser for logging
@@ -45,14 +189,18 @@ def _default_route_ip() -> str | None:
 class StreamSession:
   shared_pub_master = DynamicPubMaster([])
 
-  def __init__(self, body: StreamRequestBody):
+  def __init__(self, body: StreamRequestBody, is_opview: bool = False):
     from teleoprtc.builder import WebRTCAnswerBuilder
 
     self.identifier = str(uuid.uuid4())
     self.params = Params()
     self.is_body = "testJoystick" in body.bridge_services_in
+    self.is_opview = is_opview
 
-    builder = WebRTCAnswerBuilder(body.sdp, bind_address=_default_route_ip())
+    # opview：不綁定預設路由介面。comma 同時有 LTE 與 WiFi 時預設路由可能是 LTE，
+    # 綁上去 ICE 只會產生 LTE 位址，手機熱點 / 區網的 opview 就連不到。
+    bind_address = None if is_opview else _default_route_ip()
+    builder = WebRTCAnswerBuilder(body.sdp, bind_address=bind_address)
 
     # create video tracks and add to sdp
     from openpilot.system.webrtc.device.video import LiveStreamVideoStreamTrack
@@ -73,7 +221,9 @@ class StreamSession:
     if len(body.bridge_services_in) > 0:
       self.incoming_bridge = CerealIncomingMessageProxy(self.shared_pub_master)
     if len(body.bridge_services_out) > 0:
-      self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw)
+      self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw, opview=is_opview)
+    if self.outgoing_bridge is not None and self.outgoing_bridge.debug is not None:
+      self._hook_opview_debug_channel(self.outgoing_bridge.debug)
 
     # async tasks helpers
     self.run_task: asyncio.Task | None = None
@@ -84,9 +234,33 @@ class StreamSession:
     # logger
     self.logger = logging.getLogger("webrtcd")
     cloudlog.warning(
-      "New stream session (%s), video cameras %s, video enabled %s, incoming services %s, outgoing services %s, raw %s",
+      "New stream session (%s), video cameras %s, video enabled %s, incoming services %s, outgoing services %s, raw %s, opview %s",
       self.identifier, [t.id for t in self.video_tracks], body.enabled, body.bridge_services_in, body.bridge_services_out, body.raw,
+      is_opview,
     )
+
+  def _hook_opview_debug_channel(self, debug: OpviewDebugLinkLdc):
+    """opview 專業除錯模式：手機另外開的 "opviewDebug" 通道。
+    teleoprtc 只接 label "data" 的通道，其他通道被忽略；libdatachannel 的 on_data_channel 只能設一個回呼，
+    所以包一層：opviewDebug 交給 OpviewDebugLinkLdc，其他照舊交給 teleoprtc 原本的處理（直接覆蓋會讓主通道失效）。"""
+    try:
+      loop = asyncio.get_running_loop()
+    except RuntimeError:
+      logging.getLogger("webrtcd").warning("opview debug channel disabled: no running event loop")
+      return
+    teleoprtc_handler = self.stream._on_incoming_datachannel
+
+    def on_data_channel(channel):
+      try:
+        label = channel.label()
+      except Exception:
+        label = ""
+      if label == OPVIEW_DEBUG_LABEL:
+        debug.attach(channel, loop)
+      else:
+        teleoprtc_handler(channel)
+
+    self.stream.peer_connection.on_data_channel(on_data_channel)
 
   def start(self):
     self.run_task = asyncio.create_task(self.run())
@@ -183,7 +357,8 @@ class StreamSession:
 
       with cloudlog.ctx(session_id=self.identifier):
         cloudlog.warning("webrtcd.session.connected")
-      if self.is_body or self.raw:
+      if self.is_body or self.raw or self.is_opview:
+        # opview 是整趟行車都開著的儀表，不套用 300 秒 session 逾時（同 body）
         await self.run_body_session()
       else:
         await self.run_normal_session()
@@ -239,12 +414,19 @@ def _text_response(text: str, status: int = 200) -> tuple[int, bytes, str]:
   return (status, text.encode(), "text/plain; charset=utf-8")
 
 
-async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str) -> tuple[int, bytes, str]:
+async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str,
+                            remote_is_local: bool = True) -> tuple[int, bytes, str]:
   if content_type != "application/json":
     return _json_response({"error": "unsupported media type"}, status=415)
 
   stream_dict = state.streams
-  body = StreamRequestBody(**json.loads(raw_body))
+  try:
+    body, is_opview = parse_stream_request(json.loads(raw_body), remote_is_local, allow_driver_camera=True)  # XL 沒有隱私模式（master-dev 的 PrivacyMode 未移植）
+  except json.JSONDecodeError:
+    return _json_response({"error": "bad request"}, status=400)
+  except StreamRequestError as e:
+    logging.getLogger("webrtcd").warning("rejected stream request: %s", e.message)
+    return _json_response({"error": e.error, "message": e.message}, status=e.status)
 
   async with state.stream_lock:
     # don't remove existing connection on prewarm request
@@ -256,13 +438,15 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
       if s.run_task and not s.run_task.done():
         try:
           ch = s.stream.get_messaging_channel()
-          ch.send(json.dumps({"type": "disconnect", "data": "Another device has connected, closing this session."}))
+          # opview 認的是 connectionReplaced（收到後停止自動重連，避免兩台裝置互搶）；其他 client 維持 upstream 的 disconnect
+          msg_type = "connectionReplaced" if s.is_opview else "disconnect"
+          ch.send(json.dumps({"type": msg_type, "data": "Another device has connected, closing this session."}))
         except Exception:
           pass
       await s.stop()
       stream_dict.pop(sid, None)
 
-    session = StreamSession(body)
+    session = StreamSession(body, is_opview)
     stream_dict[session.identifier] = session
     try:
       answer = await asyncio.wait_for(session.get_answer(), timeout=30)
@@ -291,6 +475,7 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
     def remove_finished_session(_: asyncio.Task) -> None:
       stream_dict.pop(session.identifier, None)
       schedule_teardown(state)
+      schedule_memory_release(state)
 
     assert session.run_task is not None
     session.run_task.add_done_callback(remove_finished_session)
@@ -354,13 +539,23 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
     assert isinstance(self.server, WebrtcdHTTPServer)
     return asyncio.run_coroutine_threadsafe(coro, self.server.loop).result()
 
+  def _remote_is_local(self) -> bool:
+    try:
+      return ipaddress.ip_address(self.client_address[0]).is_loopback
+    except ValueError:
+      return False
+
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
     parsed = urlparse(self.path)
     allowed = self._routes.get(parsed.path)
+    remote_is_local = self._remote_is_local()
 
     try:
-      if allowed is None:
+      if not remote_is_local and not opview_enabled(self.server.params):
+        # 只有開啟 opview 時才接受區網連線；未開啟時與 upstream 一樣只服務 localhost（sunnylink / athena）
+        result = _json_response({"error": "forbidden", "message": "LAN access requires opview to be enabled"}, status=403)
+      elif allowed is None:
         result = _json_response({"error": "not found"}, status=404)
       elif self.command not in allowed:
         result = _json_response({"error": "method not allowed"}, status=405)
@@ -368,7 +563,7 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
         services = parse_qs(parsed.query).get("services", [""])[0]
         result = self._run(handle_get_schema(self.server.state, services))
       elif parsed.path == "/stream":
-        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type()))
+        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), remote_is_local))
       else:  # /notify
         try:
           payload = json.loads(self._read_body())
@@ -413,6 +608,7 @@ class WebrtcdHTTPServer(ThreadingHTTPServer):
   allow_reuse_address = True
   state: ServerState
   loop: asyncio.AbstractEventLoop
+  params: Params
 
 
 async def _shutdown(server: WebrtcdHTTPServer, state: ServerState, loop: asyncio.AbstractEventLoop) -> None:
@@ -430,8 +626,11 @@ def prewarm_stream_session_imports() -> None:
   assert WebRTCAnswerBuilder
 
 
-def webrtcd_thread(host: str, port: int):
+def webrtcd_thread(host: str, port: int, arenas_limited: bool | None = None):
   logging.basicConfig(level=logging.INFO, handlers=[logging.StreamHandler()])
+  if arenas_limited is not None:
+    logging.getLogger("webrtcd").info("malloc arena limit %d: %s", WEBRTCD_MALLOC_ARENAS,
+                                      "on" if arenas_limited else "unavailable (not glibc)")
   prewarm_start = time.monotonic()
   prewarm_stream_session_imports()
   prewarm_end = time.monotonic()
@@ -444,6 +643,7 @@ def webrtcd_thread(host: str, port: int):
   server = WebrtcdHTTPServer((host, port), WebrtcdHandler)
   server.state = state
   server.loop = loop
+  server.params = Params()
 
   # serve HTTP on a daemon thread so the asyncio loop can own the main thread
   http_thread = threading.Thread(target=server.serve_forever, name="webrtcd-http", daemon=True)
@@ -470,12 +670,15 @@ def webrtcd_thread(host: str, port: int):
 
 
 def main():
+  # 必須在 webrtcd_thread 建立 HTTP / asyncio / libdatachannel 執行緒之前
+  arenas_limited = limit_malloc_arenas()
   parser = argparse.ArgumentParser(description="WebRTC daemon")
-  parser.add_argument("--host", type=str, default="127.0.0.1", help="Host to listen on")
+  # opview：手機在區網直接連 :5001，所以聽所有介面；非 localhost 的請求在 _dispatch_request 依 opview 開關擋下
+  parser.add_argument("--host", type=str, default="0.0.0.0", help="Host to listen on")
   parser.add_argument("--port", type=int, default=5001, help="Port to listen on")
   args = parser.parse_args()
 
-  webrtcd_thread(args.host, args.port)
+  webrtcd_thread(args.host, args.port, arenas_limited)
 
 
 if __name__=="__main__":

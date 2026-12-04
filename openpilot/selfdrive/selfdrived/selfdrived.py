@@ -154,7 +154,8 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # a dead Jetlink owner sends the drive back to the small model; it must not block engaging
-    self.ignored_processes = {'mapd', jetlink_adapter.OWNER}
+    # opview（webrtcd / stream_encoderd / opviewd）只提供手機畫面，當掉不擋啟用（opview A8）
+    self.ignored_processes = {'mapd', jetlink_adapter.OWNER, 'webrtcd', 'stream_encoderd', 'opviewd'}
 
     # Jetlink: the big model joins mid-drive and can leave again; built once, link on or off
     self.jetlink_swaps = jetlink_adapter.hooks().swap_events(DT_CTRL)

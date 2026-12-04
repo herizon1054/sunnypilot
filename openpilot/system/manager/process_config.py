@@ -8,6 +8,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess, RestartingPythonProcess
 from openpilot import jetlink_adapter
+from openpilot.system.opview import common as opview_common
 from openpilot.common.hardware.hw import Paths
 
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
@@ -69,6 +70,14 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
+def opview(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # opview（手機 App）：行車中提供影像 + cereal 資料（stream_encoderd + webrtcd :5001）
+  return started and opview_common.opview_enabled(params)  # OpviewEnabled / dp_dev_opview 任一
+
+def opview_enabled(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # opviewd（:5088 車型讀寫 / 實驗模式 / Auto Hold）：開啟 opview 後 offroad 也要能用
+  return opview_common.opview_enabled(params)
+
 def livestream(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool("IsLiveStreaming")
 
@@ -115,7 +124,7 @@ procs = [
 
   #NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
   NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
-  NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(livestream, notcar)),
+  NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(livestream, or_(notcar, opview))),
   PythonProcess("logmessaged", "openpilot.system.logmessaged", always_run),
 
   NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], or_(driverview, livestream), enabled=not WEBCAM),
@@ -163,7 +172,7 @@ procs = [
   PythonProcess("beep", "openpilot.selfdrive.selfdrived.beep", always_run),
 
   # debug procs
-  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, notcar)),
+  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, or_(notcar, opview))),
   PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(joystick, iscar)),
 
   # sunnylink <3
@@ -190,6 +199,9 @@ procs += [
 
   # Jetlink: the USB gadget owner, restarted if it dies; runs whenever the link setting is on
   RestartingPythonProcess(jetlink_adapter.OWNER, "openpilot.jetlink_adapter", jetlink_adapter.should_run),
+
+  # opview :5088（車型讀寫、實驗模式、Auto Hold）
+  PythonProcess("opviewd", "openpilot.sunnypilot.opview.opviewd", opview_enabled),
 ]
 
 if os.path.exists("../../sunnypilot/sunnylink/uploader.py"):

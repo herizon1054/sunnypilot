@@ -2607,3 +2607,43 @@ msgstr "未啟用：請連線至非計量網路"
 msgid "sunnypilot will not take over control of gas and brakes. Factory Toyota longitudinal control will be used."
 msgstr "sunnypilot不會接管油門和剎車的控制權。 系統將使用豐田原廠的縱向控制功能。"
 
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/developer.py
+msgid "Enable opview"
+msgstr "啟用 opview"
+
+#: openpilot/selfdrive/ui/sunnypilot/mici/layouts/developer.py
+msgid "enable opview"
+msgstr "啟用 opview"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/developer.py
+msgid "Streams the road camera and driving data to the opview App (Android) on the same network (e.g. your phone hotspot). Also lets opview read and set the vehicle while offroad."
+msgstr "將道路影像與行車資料串流到同一網路（例如手機熱點）上的 opview App（Android）。熄火（offroad）時也可讓 opview 讀取與設定車型。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "ACC Acceleration Control"
+msgstr "ACC 加速度控制"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Limit how hard sunnypilot accelerates toward the set cruise speed. Eco is gentlest, Sport is quickest. The limit eases off as the car nears the set speed. Following a lead car, stopping and braking are unchanged."
+msgstr "限制 sunnypilot 加速到設定巡航速度時的力道。節能最柔和，運動最快。接近設定速度時限制會逐漸放寬。跟車、停車與煞車不受影響。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Acceleration Personality"
+msgstr "加速風格"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Sport: quickest. Normal: balanced. Eco: gentlest and most economical."
+msgstr "運動：最快。標準：均衡。節能：最柔和、最省油。"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Sport"
+msgstr "運動"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Normal"
+msgstr "標準"
+
+#: openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise.py
+msgid "Eco"
+msgstr "節能"
+

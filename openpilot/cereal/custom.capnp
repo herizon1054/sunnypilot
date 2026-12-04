@@ -207,6 +207,13 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
   teslaTrafficControl @8 :TeslaTrafficControlPlan;
+  accelPersonality @9 :AccelerationPersonality;  # ACC 加速度控制器（master-dev 為 @8，XL 的 @8 已是 teslaTrafficControl）
+
+  enum AccelerationPersonality {
+    sport @0;
+    normal @1;
+    eco @2;
+  }
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;

@@ -770,6 +770,55 @@
           ]
         },
         {
+          "id": "accel_personality",
+          "title": "ACC Acceleration Control",
+          "description": "Limit how hard sunnypilot accelerates toward the set cruise speed. Re-read about once per second, so changes apply while driving.",
+          "items": [
+            {
+              "key": "AccelPersonalityEnabled",
+              "widget": "toggle",
+              "title": "ACC Acceleration Control",
+              "description": "Eco is gentlest, Sport is quickest. The limit eases off as the car nears the set speed. Following a lead car, stopping and braking are unchanged. Requires sunnypilot longitudinal control.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ],
+              "sub_items": [
+                {
+                  "key": "AccelPersonality",
+                  "widget": "multiple_button",
+                  "title": "Acceleration Personality",
+                  "description": "Sport: quickest. Normal: balanced. Eco: gentlest and most economical.",
+                  "options": [
+                    {
+                      "value": 0,
+                      "label": "Sport"
+                    },
+                    {
+                      "value": 1,
+                      "label": "Normal"
+                    },
+                    {
+                      "value": 2,
+                      "label": "Eco"
+                    }
+                  ],
+                  "enablement": [
+                    {
+                      "type": "param",
+                      "key": "AccelPersonalityEnabled",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
           "id": "speed_limits",
           "title": "Speed Limits",
           "description": "Speed limit detection and offset behavior",
@@ -2060,6 +2109,12 @@
                   "equals": true
                 }
               ]
+            },
+            {
+              "key": "OpviewEnabled",
+              "widget": "toggle",
+              "title": "Enable opview",
+              "description": "Streams the road camera and driving data to the opview App (Android) on the same network (e.g. your phone hotspot). Also lets opview read and set the vehicle while offroad."
             },
             {
               "key": "QuickBootToggle",

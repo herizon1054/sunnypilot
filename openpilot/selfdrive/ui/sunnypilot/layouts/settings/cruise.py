@@ -9,7 +9,7 @@ from enum import IntEnum
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_settings import SpeedLimitSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr, tr_noop
-from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, option_item_sp, simple_button_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, option_item_sp, simple_button_item_sp, multiple_button_item_sp
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 
@@ -29,6 +29,10 @@ ACC_ENABLED_DESCRIPTION = tr_noop("Enable custom Short & Long press increments f
 ACC_NOLONG_DESCRIPTION = tr_noop("This feature can only be used with sunnypilot longitudinal control enabled.")
 ACC_PCMCRUISE_DISABLED_DESCRIPTION = tr_noop("This feature is not supported on this platform due to vehicle limitations.")
 ONROAD_ONLY_DESCRIPTION = tr_noop("Start the vehicle to check vehicle compatibility.")
+
+ACCEL_PERSONALITY_DESCRIPTION = tr_noop("Limit how hard sunnypilot accelerates toward the set cruise speed. " +
+                                        "Eco is gentlest, Sport is quickest. The limit eases off as the car nears the set speed. " +
+                                        "Following a lead car, stopping and braking are unchanged.")
 
 
 class CruiseLayout(Widget):
@@ -76,6 +80,21 @@ class CruiseLayout(Widget):
       min_value=1, max_value=3, value_change_step=1,
       inline=True)
 
+    # ACC 加速度控制器（AccelPersonality，移植自 master-dev）：限制 cruise 分支的加速度上限
+    self.accel_personality_toggle = toggle_item_sp(
+      title=tr("ACC Acceleration Control"),
+      description=tr(ACCEL_PERSONALITY_DESCRIPTION),
+      param="AccelPersonalityEnabled")
+
+    # 按鈕順序對應 LongitudinalPlanSP.AccelerationPersonality：sport @0、normal @1、eco @2
+    self.accel_personality_mode = multiple_button_item_sp(
+      title=lambda: tr("Acceleration Personality"),
+      description=lambda: tr("Sport: quickest. Normal: balanced. Eco: gentlest and most economical."),
+      buttons=[lambda: tr("Sport"), lambda: tr("Normal"), lambda: tr("Eco")],
+      param="AccelPersonality",
+      button_width=300,
+    )
+
     self.sla_settings_button = simple_button_item_sp(
       button_text=lambda: tr("Speed Limit"),
       button_width=800,
@@ -89,6 +108,8 @@ class CruiseLayout(Widget):
       self.custom_acc_toggle,
       self.custom_acc_short_increment,
       self.custom_acc_long_increment,
+      self.accel_personality_toggle,
+      self.accel_personality_mode,
       self.sla_settings_button,
     ]
     return items
@@ -104,6 +125,7 @@ class CruiseLayout(Widget):
     self._scroller.show_event()
     self.icbm_toggle.show_description(True)
     self.custom_acc_toggle.show_description(True)
+    self.accel_personality_toggle.show_description(True)
 
   def _set_current_panel(self, panel: PanelType):
     self._current_panel = panel
@@ -176,6 +198,18 @@ class CruiseLayout(Widget):
         self.custom_acc_toggle.show_description(True)
 
     self._on_custom_acc_toggle(self.custom_acc_toggle.action_item.get_state())
+    self._update_accel_personality(has_long)
+
+  def _update_accel_personality(self, has_long: bool):
+    # 只作用在 sunnypilot 縱向控制；沒有縱向控制（或還沒發動過、不知道）時不能開
+    self.accel_personality_toggle.action_item.set_enabled(has_long)
+    enabled = ui_state.params.get_bool("AccelPersonalityEnabled")
+    self.accel_personality_toggle.action_item.set_state(enabled)
+    desc = tr(ACCEL_PERSONALITY_DESCRIPTION) if has_long else "<b>" + tr(ACC_NOLONG_DESCRIPTION) + "</b>\n\n" + tr(ACCEL_PERSONALITY_DESCRIPTION)
+    if self.accel_personality_toggle.description != desc:
+      self.accel_personality_toggle.set_description(desc)
+    self.accel_personality_mode.set_visible(enabled)
+    self.accel_personality_mode.action_item.set_enabled(has_long)
 
   def _on_custom_acc_toggle(self, state):
     self.custom_acc_short_increment.set_visible(state)

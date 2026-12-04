@@ -116,6 +116,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
     self.a_cruise = get_cruise_accel(v_cruise, v_ego, self.a_cruise, prev_output_a_target, self.dt)
+
+    # ACC 加速度控制器（AccelPersonality）：開啟時限制 cruise 分支的加速度上限（同 master-dev）
+    max_accel = LongitudinalPlannerSP.get_accel(self, v_ego)
+    if max_accel is not None:
+      self.a_cruise = float(np.clip(self.a_cruise, ACCEL_MIN, max_accel))
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
