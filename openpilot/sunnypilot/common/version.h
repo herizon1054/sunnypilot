@@ -1,1 +1,1 @@
-#define SUNNYPILOT_VERSION "tesla"
+#define SUNNYPILOT_VERSION "TOYOTA"
