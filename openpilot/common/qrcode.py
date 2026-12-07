@@ -226,7 +226,10 @@ def make_texture(data: str, inverted: bool = False) -> rl.Texture:
   """Render a URL as the RGBA QR texture used by the UI. The texture upload
   copies the pixels, so the intermediate image/array don't need to outlive it."""
   raw = data.encode()
-  for version in range(1, 21):
+  # 與上游不同（刻意）：上游只到 version 20（約 858 bytes）。sunnylink 配對網址內含 RS256 token，
+  # 金鑰是 3072/4096 bit（部分 clone 機）時網址約 950–1180 bytes，超過上限就顯示「QR 碼錯誤」。
+  # 編碼表本來就涵蓋 1–40，放寬到 40。
+  for version in range(1, 41):
     count_bits = 8 if version <= 9 else 16
     if 4 + count_bits + len(raw) * 8 <= _capacity(version) * 8:
       break
