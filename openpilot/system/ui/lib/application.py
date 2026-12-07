@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 # tici（comma 3）走 CPU 軟體繪圖（RLSW），2160x1080 只跑得到約 30 FPS；目標設 60 會在 16/33 ms 間跳動，滑動不順。
 # 與上游不同（刻意）：上游只替 tizi 降到 20，tici 維持 60。這裡把 tici 固定在 30，幀間隔穩定。
-_DEFAULT_FPS = int(os.getenv("FPS", {'tizi': 20, 'tici': 30}.get(HARDWARE.get_device_type(), 60)))
+_DEFAULT_FPS = int(os.getenv("FPS", {'tizi': 20, 'tici': 20}.get(HARDWARE.get_device_type(), 60)))
 FPS_LOG_INTERVAL = 5  # Seconds between logging FPS drops
 FPS_DROP_THRESHOLD = 0.9  # FPS drop threshold for triggering a warning
 FPS_CRITICAL_THRESHOLD = 0.5  # Critical threshold for triggering strict actions
