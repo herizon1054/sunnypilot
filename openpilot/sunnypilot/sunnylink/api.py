@@ -17,6 +17,22 @@ MAX_RETRIES = 6
 CRASH_LOG_DIR = Paths.crash_log_root()
 
 
+def fallback_imei(serial: str | None) -> str:
+  """沒有 4G 數據機時的替代 IMEI：TAC 沿用 XL 原本的 86542007，中間 6 碼取自序號雜湊，最後一碼 Luhn 檢查碼。"""
+  import hashlib
+  digest = int(hashlib.sha256((serial or "unknown").encode()).hexdigest(), 16)
+  body = "86542007" + f"{digest % 1_000_000:06d}"
+  total = 0
+  for i, ch in enumerate(reversed(body)):
+    d = int(ch)
+    if i % 2 == 0:
+      d *= 2
+      if d > 9:
+        d -= 9
+    total += d
+  return body + str((10 - total % 10) % 10)
+
+
 class SunnylinkApi(BaseApi):
   def __init__(self, dongle_id):
     super().__init__(dongle_id, API_HOST)
@@ -47,15 +63,20 @@ class SunnylinkApi(BaseApi):
     return sunnylink_dongle_id, comma_dongle_id
 
   def _resolve_imeis(self):
-    imei = '865420071781913'
+    imei = None
     imei_try = 0
-    while imei is None and imei_try < MAX_RETRIES:
+    while not imei and imei_try < MAX_RETRIES:
       try:
         imei = HARDWARE.get_imei()
       except Exception:
         self._status_update(f"Error getting imei, trying again... [{imei_try + 1}/{MAX_RETRIES}]")
         time.sleep(1)
       imei_try += 1
+    if not imei:
+      # 拆掉 4G 數據機的機器讀不到 IMEI。XL 原本寫死 '865420071781913'，所有裝置共用同一個 → sunnylink 可能判定重複。
+      # 改用序號推導、每台機器固定且不同的 15 碼替代值（與上游不同，刻意）。
+      imei = fallback_imei(self._resolve_serial())
+      self._status_update(f"No modem IMEI, using serial-derived fallback {imei}")
     return imei, ""
 
   def _resolve_serial(self):
